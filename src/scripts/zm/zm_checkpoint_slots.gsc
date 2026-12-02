@@ -1,5 +1,5 @@
 // Appended by Build.ps1. Solo slot 1 retains the original format-3 filename.
-// Slots 2-8 are separate files; all are consumed independently after Resume.
+// Slots 2-8 are separate files. A solo save stays in its slot after Resume.
 zmcp_solo_slot( value )
 {
     if ( value < 1 || value > 8 )
@@ -182,7 +182,7 @@ zmcp_solo_override_prefix( slot )
 // SOLO RESUME > OPTIONS stores per-slot setting changes in archived dvars instead
 // of editing the save file, so the checkpoint itself is never rewritten. They are
 // applied to the in-memory checkpoint every time it is read, and dropped when the
-// slot is saved over, consumed, cleared or deleted.
+// slot is saved over, cleared or deleted.
 zmcp_solo_clear_overrides( slot )
 {
     prefix = zmcp_solo_override_prefix( slot );

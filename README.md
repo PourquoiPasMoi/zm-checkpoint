@@ -8,7 +8,7 @@ Save a Black Ops II Zombies game on [Plutonium T6](https://plutonium.pw) and pic
 [![Downloads](https://img.shields.io/github/downloads/PourquoiPasMoi/zm-checkpoint/total?color=f97316)](https://github.com/PourquoiPasMoi/zm-checkpoint/releases)
 ![Status](https://img.shields.io/badge/status-alpha-yellow)
 
-[Download](https://github.com/PourquoiPasMoi/zm-checkpoint/releases/download/0.4.46-alpha/zm_checkpoint-0.4.46-alpha.zip) · [Install](#install) · [How to use it](#how-to-use-it) · [What works](#what-works-and-what-doesnt)
+[Download](https://github.com/PourquoiPasMoi/zm-checkpoint/releases/download/0.4.47-alpha/zm_checkpoint-0.4.47-alpha.zip) · [Install](#install) · [How to use it](#how-to-use-it) · [What works](#what-works-and-what-doesnt)
 
 </div>
 
@@ -30,7 +30,7 @@ This is an alpha. Saving and resuming works on the maps I've tested, but some ma
 
 ## Install
 
-1. Download [`zm_checkpoint-0.4.46-alpha.zip`](https://github.com/PourquoiPasMoi/zm-checkpoint/releases/download/0.4.46-alpha/zm_checkpoint-0.4.46-alpha.zip).
+1. Download [`zm_checkpoint-0.4.47-alpha.zip`](https://github.com/PourquoiPasMoi/zm-checkpoint/releases/download/0.4.47-alpha/zm_checkpoint-0.4.47-alpha.zip).
 2. Open this folder (you can paste the path into File Explorer) and make a new folder in it called `zm_checkpoint`:
    ```
    %localappdata%\Plutonium\storage\t6\mods
@@ -47,11 +47,11 @@ When it's loaded, the top right corner says `Mod Loaded: mods/zm_checkpoint` and
 
 <br>
 
-The updater needs a small helper running in the background. Before you use CHECK FOR UPDATES, double-click `Launch-UpdateBridge.vbs` in the `zm_checkpoint` folder.
+The updater needs a small helper running in the background, because the game can't download files on its own. To turn it on, double-click `Enable-Updater.vbs` in the `zm_checkpoint` folder. You only do this once.
 
-That starts a hidden PowerShell script (`Watch-ZMCheckpointUpdates.ps1`). It waits for the game to ask for an update, downloads the new release from this repository and copies it into the mod folder. It doesn't touch your saves. Both files are plain text if you want to read them first.
+It starts a hidden PowerShell script (`Watch-ZMCheckpointUpdates.ps1`) and adds a shortcut to your Windows Startup folder so the helper starts again when you sign in. The helper waits for the game to ask for an update, downloads the new release from this repository and copies it into the mod folder. It doesn't touch your saves. The files are plain text if you want to read them first.
 
-If you'd rather not run it, the mod works the same and you update by downloading the new zip.
+To turn it off, double-click `Disable-Updater.vbs`. It removes the shortcut and stops the helper. If you'd rather never run it, the mod works the same and you update by downloading the new zip.
 
 </details>
 
@@ -63,7 +63,7 @@ In a solo game, open the pause menu and choose SAVE & EXIT, then pick one of the
 
 <p align="center"><img src="docs/screenshots/07-pause-menu.jpg" alt="The pause menu with Save & Exit" width="820"></p>
 
-An empty slot is used right away. If the slot already has a save, you have to select it a second time to overwrite it. The old save is kept as a backup and comes back if the new save fails.
+An empty slot is used right away. If the slot already has a save, a popup asks you to confirm before it's replaced. The old save is kept as a backup and comes back if the new save fails.
 
 When the save is done you're sent back to the lobby.
 
@@ -77,7 +77,7 @@ The slots are laid out in two columns and empty ones are greyed out. Highlight a
 
 <p align="center"><img src="docs/screenshots/05-slot-selected.jpg" alt="A selected slot, with Options and Start available" width="820"></p>
 
-A save is used up when you resume it. If you want to keep it for another day, Save & Exit again before you quit, or turn on autosave.
+A save stays in its slot after you resume it, so you can load it again if the game crashes or the run goes badly. It's replaced when you save into that slot again, or when autosave writes to it.
 
 ### Changing a save before you load it
 
@@ -124,7 +124,7 @@ During a game, the red number in the top left corner is how many zombies are lef
 
 ### Updating
 
-On the Zombies main menu, choose CHECK FOR UPDATES. This needs the helper described under [Install](#install).
+On the Zombies main menu, choose CHECK FOR UPDATES. This needs the helper described under [Install](#install), which you turn on once with `Enable-Updater.vbs`.
 
 <p align="center"><img src="docs/screenshots/09-updater.jpg" alt="The in-game updater showing the latest release notes" width="820"></p>
 
@@ -138,7 +138,7 @@ All six maps are included. This is what has been tested so far:
 
 | Map | Status |
 |---|---|
-| Nuketown | Full save and resume works. |
+| Nuketown | Full save and resume works, including where the perk machines and the Mystery Box are, the mannequins and their heads, and the teddy bears. |
 | TranZit | Round, weapons, points, position, round HUD and zombie spawning all come back. |
 | Buried | Same as TranZit, plus the doors and debris you opened. |
 | Die Rise | Included, not properly tested yet. |
@@ -163,16 +163,16 @@ Known limits:
 
 <br>
 
-Check that the mod is loaded (top right corner of the menu) and that you picked the same map the save was made on. A save you've already resumed is gone, which is how it's meant to work.
+Check that the mod is loaded (top right corner of the menu) and that you picked the same map the save was made on.
 
 </details>
 
 <details>
-<summary>The updater stays on "Waiting for the update companion"</summary>
+<summary>The updater says "The update helper is not running"</summary>
 
 <br>
 
-The background helper isn't running. Double-click `Launch-UpdateBridge.vbs` in the mod folder, then press R on the updater page.
+Double-click `Enable-Updater.vbs` in the mod folder, then press R on the updater page.
 
 </details>
 

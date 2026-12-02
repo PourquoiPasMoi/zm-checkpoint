@@ -81,9 +81,12 @@ if ($State -eq 'installed') {
   Get-CimInstance Win32_Process -Filter "Name='powershell.exe'" |
    Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -and $_.CommandLine.Contains($watcherPath) } |
    ForEach-Object { Stop-Process -Id $_.ProcessId -ErrorAction Stop }
-  Start-ScheduledTask -TaskName 'ZM Checkpoint Update Bridge' -ErrorAction Stop
+  # Start it again through the shipped launcher, which works whether the helper
+  # was set up by Enable-Updater (Startup shortcut) or by the older scheduled task.
+  $launcher = Join-Path $PlutoniumRoot 'mods\zm_checkpoint\Launch-UpdateBridge.vbs'
+  Start-Process -FilePath 'wscript.exe' -ArgumentList ('"'+$launcher+'"') -ErrorAction Stop
  } catch {
   # The update has already succeeded; a bridge restart failure must not
-  # replace the installed result with an error. Manual task start still works.
+  # replace the installed result with an error. Launch-UpdateBridge.vbs still works.
  }
 }

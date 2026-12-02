@@ -311,9 +311,14 @@ LUI.createMenu.ZMCheckpointUpdaterInfo = function ( controller )
 				-- action active; a late reply is still the authoritative result.
 				status:setText( menu.zmcpInstallRequested and "Still installing update..." or "Still checking for updates..." )
 				body:setText( menu.zmcpInstallRequested and "The download is still running; please wait." or "The connection is slow. Press R to start a new check." )
+			elseif menu.zmcpWaitTicks >= 5 then
+				-- The helper answers a request within a second. Silence this long
+				-- means it is not running, which is the normal state on a new install.
+				status:setText( "The update helper is not running." )
+				body:setText( "Run Enable-Updater in the mod folder, then press R." )
 			else
 				status:setText( menu.zmcpInstallRequested and "Starting update..." or "Checking for updates..." )
-				body:setText( "Waiting for the update companion... " .. menu.zmcpWaitTicks .. "s" )
+				body:setText( "Waiting for the update helper... " .. menu.zmcpWaitTicks .. "s" )
 			end
 			return
 		end

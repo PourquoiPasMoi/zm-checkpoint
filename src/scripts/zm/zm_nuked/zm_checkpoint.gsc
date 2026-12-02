@@ -18,7 +18,6 @@ main()
     level.zmcp_round_dvar = "zmcp_round_" + level.zmcp_map;
     level.zmcp_loading = 0;
     level.zmcp_busy = 0;
-    level.zmcp_consumed = 0;
     level.zmcp_coop_loading = 0;
     level.zmcp_coop_ready = 0;
     level.zmcp_coop_session = 0;
@@ -59,7 +58,16 @@ main()
 
                 // ZMCP_NUKETOWN_ONLY_BEGIN
                 if ( level.zmcp_map == "zm_nuked" )
+                {
                     replacefunc( getfunction( "maps/mp/zm_nuked_perks", "perks_from_the_sky" ), ::zmcp_perks_from_the_sky_override, -1 );
+                    replacefunc( getfunction( "maps/mp/zm_nuked_perks", "init_nuked_perks" ), ::zmcp_init_nuked_perks_override, -1 );
+
+                    if ( level.zmcp_pending.mannequins.size > 0 )
+                        replacefunc( getfunction( "maps/mp/zm_nuked", "nuked_mannequin_init" ), ::zmcp_nuked_mannequin_init_override, -1 );
+
+                    if ( isdefined( level.zmcp_pending.box ) )
+                        replacefunc( getfunction( "maps/mp/zombies/_zm_magicbox", "init_starting_chest_location" ), ::zmcp_nuketown_start_chest_override, -1 );
+                }
                 // ZMCP_NUKETOWN_ONLY_END
             }
         }
@@ -81,6 +89,11 @@ init()
     level thread zmcp_unlimited_perks();
     level thread zmcp_autosave_loop();
 
+    // ZMCP_NUKETOWN_ONLY_BEGIN
+    if ( level.zmcp_map == "zm_nuked" )
+        level thread zmcp_nuketown_track_heads();
+    // ZMCP_NUKETOWN_ONLY_END
+
     if ( !level.zmcp_coop_loading && !level.zmcp_loading )
     {
         level thread zmcp_starting_loadout();
@@ -95,7 +108,6 @@ init()
     else if ( level.zmcp_loading )
     {
         level thread zmcp_restore_when_ready();
-        level thread zmcp_consume_on_game_end();
     }
 }
 
@@ -404,6 +416,9 @@ zmcp_save_checkpoint( player, exit_after_save, auto )
 
     // ZMCP_NUKETOWN_ONLY_BEGIN
     zmcp_write_nuketown_perks( file );
+    zmcp_write_nuketown_mannequins( file );
+    zmcp_write_nuketown_box( file );
+    zmcp_write_nuketown_bears( file );
     // ZMCP_NUKETOWN_ONLY_END
     fs_writeline( file, "END" );
     fs_fclose( file );
@@ -628,6 +643,8 @@ zmcp_read_checkpoint( path )
     checkpoint.machine_locations = [];
     checkpoint.machine_location_seen = 0;
     checkpoint.machine_location_invalid = 0;
+    checkpoint.mannequins = [];
+    checkpoint.bears = [];
     checkpoint.quest_seen = 0;
     checkpoint.quest_invalid = 0;
     checkpoint.settings_invalid = 0;
@@ -724,6 +741,24 @@ zmcp_read_checkpoint( path )
         // ZMCP_NUKETOWN_ONLY_BEGIN
         else if ( record == "MACHINELOC" )
             zmcp_read_nuketown_location( checkpoint, fields );
+        else if ( record == "MANNEQUIN" && fields.size == 5 )
+        {
+            mannequin = spawnstruct();
+            mannequin.origin = ( int( fields[1] ), int( fields[2] ), int( fields[3] ) );
+            mannequin.headless = int( fields[4] );
+            checkpoint.mannequins[checkpoint.mannequins.size] = mannequin;
+        }
+        else if ( record == "BOX" && fields.size == 4 )
+        {
+            checkpoint.box = fields[1];
+            checkpoint.box_moves = int( fields[2] );
+            checkpoint.box_accessed = int( fields[3] );
+        }
+        else if ( record == "BEARS" && fields.size == 4 )
+        {
+            for ( bear_index = 0; bear_index < 3; bear_index++ )
+                checkpoint.bears[bear_index] = int( fields[bear_index + 1] );
+        }
         // ZMCP_NUKETOWN_ONLY_END
         else if ( record == "END" )
             checkpoint.complete = 1;
@@ -783,6 +818,14 @@ zmcp_restore_when_ready()
     player iprintlnbold( "^3Restoring round " + level.zmcp_pending.round + "..." );
     zmcp_restore_blockers( player );
 
+    // ZMCP_NUKETOWN_ONLY_BEGIN
+    if ( level.zmcp_map == "zm_nuked" )
+    {
+        zmcp_restore_nuketown_heads( player );
+        zmcp_restore_nuketown_bears();
+    }
+    // ZMCP_NUKETOWN_ONLY_END
+
     // ZMCP_BURIED_ONLY_BEGIN
     if ( isdefined( level.zmcp_pending.quest ) )
     {
@@ -808,41 +851,14 @@ zmcp_restore_when_ready()
     wait 0.5;
     player setorigin( level.zmcp_pending.origin );
     player setplayerangles( level.zmcp_pending.angles );
-    zmcp_consume_checkpoint();
+    // A solo save stays in its slot after Resume. It is replaced by the next
+    // save into that slot (manual or autosave) or removed with DEL in the lobby.
     player freezecontrols( 0 );
     player disableinvulnerability();
     level.zmcp_busy = 0;
     player iprintlnbold( "^2Checkpoint restored" );
     player iprintln( "^7Round restarted with your saved inventory and world progress." );
-    player iprintln( "^7This checkpoint was consumed. SAVE & EXIT creates the next one." );
-}
-
-zmcp_consume_on_game_end()
-{
-    level waittill_any( "pre_end_game", "end_game" );
-    zmcp_consume_checkpoint();
-}
-
-zmcp_consume_checkpoint()
-{
-    if ( level.zmcp_consumed )
-        return;
-
-    level.zmcp_consumed = 1;
-    file = fs_fopen( level.zmcp_save_file, "write" );
-
-    if ( isdefined( file ) )
-    {
-        fs_writeline( file, "CONSUMED" );
-        fs_fclose( file );
-    }
-    else
-        println( "ZMCP: could not invalidate consumed checkpoint " + level.zmcp_save_file );
-
-    cmdexec( "seta " + level.zmcp_has_dvar + " 0" );
-    cmdexec( "seta " + level.zmcp_round_dvar + " 0" );
-    zmcp_solo_publish( level.zmcp_selected_slot, undefined );
-    level.zmcp_existing = undefined;
+    player iprintln( "^7Your save is still in slot " + level.zmcp_selected_slot + ". SAVE & EXIT replaces it." );
 }
 
 zmcp_restore_player( player, checkpoint )
@@ -1231,6 +1247,432 @@ zmcp_entity_has_saved_flag( ent )
 }
 
 // ZMCP_NUKETOWN_ONLY_BEGIN
+// Stock Nuketown draws its perk sites at random in init_nuked_perks, before the
+// machines are spawned: Quick Revive from sites 1-4, the other four from sites
+// 5-10. On Resume the stock draw runs first and is then replaced by the saved
+// sites, so every machine is spawned where it was when the game was saved.
+zmcp_nuketown_site( structs, id )
+{
+    for ( i = 0; i < structs.size; i++ )
+        if ( isdefined( structs[i] ) && isdefined( structs[i].script_int ) && int( structs[i].script_int ) == id )
+            return structs[i];
+
+    return undefined;
+}
+
+zmcp_init_nuked_perks_override()
+{
+    original = getfunction( "maps/mp/zm_nuked_perks", "init_nuked_perks" );
+    disabledetouronce( original );
+    [[ original ]]();
+
+    if ( !isdefined( level.zmcp_pending ) )
+        return;
+
+    saved = level.zmcp_pending.machine_locations;
+
+    if ( !isdefined( saved ) || saved.size != 5 || saved[0] < 0 )
+        return;
+
+    if ( !isdefined( level.random_revive_structs ) || !isdefined( level.random_perk_structs ) || !isdefined( level.nuked_perks ) )
+    {
+        println( "ZMCP NUKETOWN: perk site lists missing; keeping the random placement" );
+        return;
+    }
+
+    // level.nuked_perks is ordered revive, sleight, doubletap, jugg, pack-a-punch.
+    // The save is ordered revive, doubletap, sleight, jugg, pack-a-punch.
+    chosen = [];
+    chosen[0] = zmcp_nuketown_site( level.random_revive_structs, saved[0] );
+    chosen[1] = zmcp_nuketown_site( level.random_perk_structs, saved[2] );
+    chosen[2] = zmcp_nuketown_site( level.random_perk_structs, saved[1] );
+    chosen[3] = zmcp_nuketown_site( level.random_perk_structs, saved[3] );
+    chosen[4] = zmcp_nuketown_site( level.random_perk_structs, saved[4] );
+
+    for ( i = 0; i < 5; i++ )
+    {
+        if ( !isdefined( chosen[i] ) )
+        {
+            println( "ZMCP NUKETOWN: saved perk site not found; keeping the random placement" );
+            return;
+        }
+    }
+
+    level.struct_class_names["targetname"]["zm_perk_machine_override"] = [];
+
+    for ( i = 0; i < 5; i++ )
+    {
+        chosen[i].targetname = "zm_perk_machine_override";
+        chosen[i].model = level.nuked_perks[i].model;
+        chosen[i].blocker_model = getent( chosen[i].target, "targetname" );
+        chosen[i].script_noteworthy = level.nuked_perks[i].script_noteworthy;
+        chosen[i].turn_on_notify = level.nuked_perks[i].turn_on_notify;
+        level.struct_class_names["targetname"]["zm_perk_machine_override"][i] = chosen[i];
+    }
+
+    println( "ZMCP NUKETOWN: perk machines assigned to their saved drop sites" );
+}
+
+// A machine that had already landed is put straight back on its site. This is
+// the end of the stock bring_perk without the flight, the landing damage and
+// the knockdown, so resuming does not replay every arrival.
+zmcp_place_nuketown_perk( machine, trigger )
+{
+    offset = ( 0, 0, 0 );
+    is_revive = 0;
+    forward_dir = anglestoforward( machine.original_angles + ( 0, -90, 0 ) );
+
+    if ( issubstr( machine.targetname, "doubletap" ) )
+        offset = forward_dir * -20;
+    else if ( issubstr( machine.targetname, "sleight" ) )
+        offset = forward_dir * -5;
+    else if ( issubstr( machine.targetname, "revive" ) )
+    {
+        offset = forward_dir * -10;
+        is_revive = 1;
+    }
+
+    if ( isdefined( trigger.blocker_model ) )
+    {
+        if ( is_revive )
+            trigger.blocker_model hide();
+        else
+            trigger.blocker_model delete();
+    }
+
+    machine.original_pos += ( offset[0], offset[1], 0 );
+    machine.origin = machine.original_pos;
+    machine.angles = machine.original_angles;
+
+    if ( is_revive )
+    {
+        level.quick_revive_final_pos = machine.origin;
+        level.quick_revive_final_angles = machine.angles;
+    }
+
+    trigger trigger_on();
+
+    if ( isdefined( machine.script_int ) )
+        exploder( 500 + int( machine.script_int ) );
+
+    machine notify( machine.turn_on_notify );
+    level notify( machine.turn_on_notify );
+    machine maps\mp\zombies\_zm_perks::perk_fx( undefined, 1 );
+
+    if ( is_revive )
+    {
+        level.revive_machine_spawned = 1;
+        machine thread maps\mp\zombies\_zm_perks::perk_fx( "revive_light" );
+    }
+    else if ( issubstr( machine.targetname, "doubletap" ) )
+        machine thread maps\mp\zombies\_zm_perks::perk_fx( "doubletap_light" );
+    else if ( issubstr( machine.targetname, "sleight" ) )
+        machine thread maps\mp\zombies\_zm_perks::perk_fx( "sleight_light" );
+
+    wait 0.05;
+}
+
+// Mystery Box. Stock Nuketown shuffles its five box locations and starts at the
+// first one named "start_chest". On Resume the stock setup is given the saved
+// location's own name instead, so the box starts where it was. The move and use
+// counters are put back as well, because they drive when the box moves again.
+zmcp_write_nuketown_box( file )
+{
+    if ( !isdefined( level.chests ) || !isdefined( level.chest_index ) || !isdefined( level.chests[level.chest_index] ) )
+        return;
+
+    name = level.chests[level.chest_index].script_noteworthy;
+
+    if ( !isdefined( name ) || name == "" || issubstr( name, "," ) )
+        return;
+
+    moves = 0;
+    accessed = 0;
+
+    if ( isdefined( level.chest_moves ) )
+        moves = int( level.chest_moves );
+
+    if ( isdefined( level.chest_accessed ) )
+        accessed = int( level.chest_accessed );
+
+    fs_writeline( file, "BOX," + name + "," + moves + "," + accessed );
+}
+
+zmcp_nuketown_start_chest_override( start_chest_name )
+{
+    original = getfunction( "maps/mp/zombies/_zm_magicbox", "init_starting_chest_location" );
+    disabledetouronce( original );
+    found = 0;
+
+    if ( isdefined( level.zmcp_pending ) && isdefined( level.zmcp_pending.box ) && isdefined( level.chests ) )
+    {
+        for ( i = 0; i < level.chests.size; i++ )
+            if ( isdefined( level.chests[i].script_noteworthy ) && level.chests[i].script_noteworthy == level.zmcp_pending.box )
+                found = 1;
+    }
+
+    if ( found )
+        start_chest_name = level.zmcp_pending.box;
+
+    [[ original ]]( start_chest_name );
+
+    if ( found )
+    {
+        level.chest_moves = level.zmcp_pending.box_moves;
+        level.chest_accessed = level.zmcp_pending.box_accessed;
+        println( "ZMCP NUKETOWN: Mystery Box started at saved location " + start_chest_name );
+    }
+    else
+        println( "ZMCP NUKETOWN: saved Mystery Box location not found; stock start used" );
+}
+
+// Teddy bears (the second song). Stock spawns one script_origin at each of the
+// three bears and deletes it once that bear has been used; three used bears play
+// the song. A bear counts as used when its script_origin is gone.
+zmcp_nuketown_bear_origin( index )
+{
+    if ( index == 0 )
+        return ( -1998, 632, -48 );
+
+    if ( index == 1 )
+        return ( -80, 35, -18 );
+
+    return ( 617, 313, 152 );
+}
+
+zmcp_nuketown_bear_ent( index )
+{
+    origin = zmcp_nuketown_bear_origin( index );
+    ents = getentarray( "script_origin", "classname" );
+
+    for ( i = 0; i < ents.size; i++ )
+        if ( distancesquared( ents[i].origin, origin ) < 1 )
+            return ents[i];
+
+    return undefined;
+}
+
+zmcp_write_nuketown_bears( file )
+{
+    if ( !isdefined( level.meteor_counter ) )
+        return;
+
+    line = "BEARS";
+
+    for ( i = 0; i < 3; i++ )
+    {
+        used = 0;
+
+        if ( level.meteor_counter >= 3 || !isdefined( zmcp_nuketown_bear_ent( i ) ) )
+            used = 1;
+
+        line += "," + used;
+    }
+
+    fs_writeline( file, line );
+}
+
+zmcp_restore_nuketown_bears()
+{
+    saved = level.zmcp_pending.bears;
+
+    if ( !isdefined( saved ) || saved.size != 3 )
+        return;
+
+    for ( i = 0; i < 100 && !isdefined( level.meteor_counter ); i++ )
+        wait 0.05;
+
+    if ( !isdefined( level.meteor_counter ) )
+    {
+        println( "ZMCP NUKETOWN: teddy bear egg not started; bears not restored" );
+        return;
+    }
+
+    used = 0;
+    removed = 0;
+
+    for ( i = 0; i < 3; i++ )
+    {
+        if ( !saved[i] )
+            continue;
+
+        used++;
+        ent = zmcp_nuketown_bear_ent( i );
+
+        if ( isdefined( ent ) )
+        {
+            ent stoploopsound( 0.1 );
+            ent delete();
+            removed++;
+        }
+    }
+
+    level.meteor_counter = used;
+    println( "ZMCP NUKETOWN: teddy bears restored " + removed + "/" + used );
+}
+
+// Mannequins. Stock Nuketown keeps a random 28 of the 54 mannequins each match
+// and counts down as their heads are shot off (the third song plays at zero).
+// The save lists the mannequins that exist and which of them are headless.
+zmcp_nuketown_is_mannequin( ent )
+{
+    return isdefined( ent ) && isdefined( ent.destructibledef ) && issubstr( ent.destructibledef, "male" );
+}
+
+zmcp_nuketown_saved_mannequin( saved, origin )
+{
+    for ( i = 0; i < saved.size; i++ )
+        if ( distancesquared( saved[i].origin, origin ) < 16 )
+            return saved[i];
+
+    return undefined;
+}
+
+zmcp_write_nuketown_mannequins( file )
+{
+    ents = getentarray( "destructible", "targetname" );
+
+    for ( i = 0; i < ents.size; i++ )
+    {
+        if ( !zmcp_nuketown_is_mannequin( ents[i] ) )
+            continue;
+
+        headless = 0;
+
+        if ( isdefined( ents[i].zmcp_headless ) )
+            headless = 1;
+
+        fs_writeline( file, "MANNEQUIN," + int( ents[i].origin[0] ) + "," + int( ents[i].origin[1] ) + "," + int( ents[i].origin[2] ) + "," + headless );
+    }
+}
+
+// Wraps the stock "headless" callback so each mannequin remembers losing its head.
+zmcp_nuketown_track_heads()
+{
+    level endon( "end_game" );
+
+    for ( i = 0; i < 200; i++ )
+    {
+        if ( isdefined( level.destructible_callbacks ) && isdefined( level.destructible_callbacks["headless"] ) )
+            break;
+
+        wait 0.05;
+    }
+
+    if ( !isdefined( level.destructible_callbacks ) || !isdefined( level.destructible_callbacks["headless"] ) )
+    {
+        println( "ZMCP NUKETOWN: headless callback not found; mannequin heads are not tracked" );
+        return;
+    }
+
+    level.zmcp_headless_original = level.destructible_callbacks["headless"];
+    level.destructible_callbacks["headless"] = ::zmcp_nuketown_headless;
+}
+
+zmcp_nuketown_headless( event, attacker )
+{
+    self.zmcp_headless = 1;
+
+    // While a save is being restored the heads are removed quietly: the count
+    // goes down but the song does not play again.
+    if ( isdefined( level.zmcp_mannequin_restoring ) && level.zmcp_mannequin_restoring )
+    {
+        if ( isdefined( level.mannequin_count ) && level.mannequin_count > 0 )
+            level.mannequin_count--;
+
+        return;
+    }
+
+    self thread [[ level.zmcp_headless_original ]]( event, attacker );
+}
+
+// Replaces the stock random cull on Resume: the mannequins in the save stay,
+// the others are removed exactly as the stock function removes them.
+zmcp_nuked_mannequin_init_override()
+{
+    saved = level.zmcp_pending.mannequins;
+    level.mannequin_count = 0;
+    ents = getentarray( "destructible", "targetname" );
+
+    for ( i = 0; i < ents.size; i++ )
+    {
+        if ( !zmcp_nuketown_is_mannequin( ents[i] ) )
+            continue;
+
+        if ( isdefined( zmcp_nuketown_saved_mannequin( saved, ents[i].origin ) ) )
+        {
+            level.mannequin_count++;
+            continue;
+        }
+
+        if ( isdefined( ents[i].target ) )
+        {
+            collision = getent( ents[i].target, "targetname" );
+
+            if ( isdefined( collision ) )
+                collision delete();
+        }
+
+        ents[i] delete();
+    }
+
+    println( "ZMCP NUKETOWN: kept " + level.mannequin_count + " of " + saved.size + " saved mannequins" );
+
+    level waittill( "prematch_over" );
+
+    level.mannequin_time = gettime();
+}
+
+// Shoots the head off every mannequin that was headless in the save. The shot
+// goes straight down through the head bone, the same damage a player's bullet
+// does, so the game runs its own head-removal.
+zmcp_restore_nuketown_heads( player )
+{
+    saved = level.zmcp_pending.mannequins;
+
+    if ( !isdefined( saved ) || saved.size == 0 )
+        return;
+
+    wanted = 0;
+    done = 0;
+    fallback = 0;
+    level.zmcp_mannequin_restoring = 1;
+    ents = getentarray( "destructible", "targetname" );
+
+    for ( i = 0; i < ents.size; i++ )
+    {
+        if ( !zmcp_nuketown_is_mannequin( ents[i] ) )
+            continue;
+
+        record = zmcp_nuketown_saved_mannequin( saved, ents[i].origin );
+
+        if ( !isdefined( record ) || !record.headless )
+            continue;
+
+        wanted++;
+        head = ents[i] gettagorigin( "tag_base_d1_head" );
+        up = anglestoup( ents[i] gettagangles( "tag_base_d1_head" ) );
+        magicbullet( "m1911_zm", head + up * 14, head - up * 2, player );
+        wait 0.1;
+
+        if ( !isdefined( ents[i] ) )
+            continue;
+
+        if ( !isdefined( ents[i].zmcp_headless ) )
+        {
+            ents[i] dodamage( 1000, head, player );
+            fallback++;
+            wait 0.1;
+        }
+
+        if ( isdefined( ents[i] ) && isdefined( ents[i].zmcp_headless ) )
+            done++;
+    }
+
+    level.zmcp_mannequin_restoring = 0;
+    println( "ZMCP NUKETOWN: mannequin heads restored " + done + "/" + wanted + " (fallback used " + fallback + "), heads left " + level.mannequin_count );
+}
+
 zmcp_get_nuketown_perk_machines()
 {
     machines = [];
@@ -1356,7 +1798,7 @@ zmcp_restore_nuketown_perks()
     {
         if ( level.zmcp_pending.machines[i] )
         {
-            maps\mp\zm_nuked_perks::bring_perk( machines[i], triggers[i] );
+            zmcp_place_nuketown_perk( machines[i], triggers[i] );
             restored_count++;
         }
         else

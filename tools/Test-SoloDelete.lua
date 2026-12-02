@@ -240,5 +240,22 @@ assert( #save.lists == 2 and #save.lists[1].buttons == 4 and #save.lists[2].butt
 assert( save.lists[1].buttons[1].action == "zmcp_save_slot_1" and save.lists[2].buttons[1].action == "zmcp_save_slot_2" )
 assert( save.lists[2].buttons[4].action == "zmcp_save_slot_8" and save.lists[2].buttons[4].title == "SLOT 8 - ROUND 2" )
 assert( save.lists[1].buttons[2].navigation.right == save.lists[2].buttons[2], "slot 3 moves right to slot 4" )
+-- Saving over an occupied slot opens a confirmation popup; only YES commits.
+local committed, opened = {}, nil
+local realCommit = C.CommitSaveAndExit
+C.CommitSaveAndExit = function ( _, _, slot ) committed[#committed + 1] = slot end
+save.openPopup = function ( self, name ) opened = LUI.createMenu[name]( 0 ); opened.name = name; return opened end
+save.handlers.zmcp_save_slot_1( save, { controller = 0 } )
+assert( opened and opened.name == "ZMCheckpointReplaceConfirm" and #committed == 0, "occupied slot asks first" )
+assert( opened.zmcpSlot == 1 and opened.zmcpResume == save )
+opened.handlers.zmcp_replace_no( opened, { controller = 0 } )
+assert( #committed == 0 and save.zmcpReplaceOpen == false, "NO keeps the save" )
+save.handlers.zmcp_save_slot_1( save, { controller = 0 } )
+opened.handlers.zmcp_replace_yes( opened, { controller = 0 } )
+assert( #committed == 1 and committed[1] == 1, "YES replaces the save" )
+opened = nil
+save.handlers.zmcp_save_slot_3( save, { controller = 0 } )
+assert( opened == nil and committed[2] == 3, "empty slot saves at once" )
+C.CommitSaveAndExit = realCommit
 print( "PASS: solo delete tombstone, slot rebuild and confirmation popup events" )
 print( "PASS: solo OPTIONS page, overrides, perks on Resume, older saves, invalid input" )

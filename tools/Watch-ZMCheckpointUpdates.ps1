@@ -1,5 +1,9 @@
 param([string]$PlutoniumRoot = (Join-Path $env:LOCALAPPDATA 'Plutonium\storage\t6'))
 $ErrorActionPreference='Stop'
+# One helper per Windows session. A second start (Startup shortcut, scheduled
+# task, a manual double-click) exits here instead of answering every request twice.
+$single=New-Object Threading.Mutex($false,'Local\ZMCheckpointUpdateBridge')
+try{ if(-not $single.WaitOne(0)){ exit } }catch [Threading.AbandonedMutexException]{ }
 $log=Join-Path $PlutoniumRoot 'main\console_zm.log'
 $updater=Join-Path $PSScriptRoot 'Update-ZMCheckpoint-Window.ps1'
 $statusScript=Join-Path $PSScriptRoot 'Update-ZMCheckpoint-Status.ps1'

@@ -53,7 +53,7 @@ end
 local function slotHint( meta, saving )
 	if saving then
 		if not meta.has then return "Empty slot. Select it to save here." end
-		return "Select this slot twice to replace its save."
+		return "Select this slot to replace its save. You will be asked to confirm."
 	end
 	if not meta.has then return "Empty slot." end
 	if not meta.settings then return "Older checkpoint: current lobby settings will be used." end
@@ -366,7 +366,7 @@ end
 
 LUI.createMenu.ZMCheckpointSoloSave = function ( controller )
 	local menu, status = pageBase( "ZMCheckpointSoloSave", "SAVE SOLO CHECKPOINT",
-		"Choose a slot. Select an occupied slot twice to replace it.", nil, true )
+		"Choose a slot. Replacing a save asks you to confirm first.", nil, true )
 	-- The stock popup backing is see-through in a match, so the page dims the
 	-- screen itself. The pause menu behind it is hidden by ZMCheckpointInGame.
 	local dim = LUI.UIImage.new()
@@ -378,7 +378,6 @@ LUI.createMenu.ZMCheckpointSoloSave = function ( controller )
 	menu:addElement( dim )
 	local grid = newSlotGrid( menu )
 	local map = C.CurrentMap( true )
-	local pending = 0
 	local watch = attachSlotDetails( menu, grid.left )
 	for slot = 1, C.SoloSlotCount do
 		local chosenSlot = slot
@@ -387,18 +386,75 @@ LUI.createMenu.ZMCheckpointSoloSave = function ( controller )
 		local button = addGridButton( grid, chosenSlot, title, slotHint( meta, true ) )
 		watch( button, chosenSlot, meta )
 		button:setActionEventName( "zmcp_save_slot_" .. chosenSlot )
-		menu:registerEventHandler( "zmcp_save_slot_" .. chosenSlot, function ()
-			if meta.has and pending ~= chosenSlot then
-				pending = chosenSlot
-				status:setText( "Slot " .. chosenSlot .. " has a save. Select it again to replace it." )
+		menu:registerEventHandler( "zmcp_save_slot_" .. chosenSlot, function ( owner, event )
+			if not meta.has then
+				C.CommitSaveAndExit( menu, controller, chosenSlot )
 				return
 			end
-			C.CommitSaveAndExit( menu, controller, chosenSlot )
+			-- An occupied slot is only replaced after a YES on the popup.
+			if menu.zmcpReplaceOpen == true then return end
+			menu.zmcpReplaceOpen = true
+			local popup = menu:openPopup( "ZMCheckpointReplaceConfirm", ( event and event.controller ) or controller )
+			popup.zmcpResume = menu
+			popup.zmcpSlot = chosenSlot
+			popup.zmcpMessage:setText( "Slot " .. chosenSlot .. " holds a round " .. meta.round .. " save." )
 		end )
 	end
+	menu:registerEventHandler( "zmcp_replace_closed", function ()
+		menu.zmcpReplaceOpen = false
+		status:setText( "Choose a slot. Replacing a save asks you to confirm first." )
+	end )
+	menu:registerEventHandler( "zmcp_replace_confirmed", function ( owner, event )
+		menu.zmcpReplaceOpen = false
+		C.CommitSaveAndExit( menu, controller, event.slot )
+	end )
 	linkGrid( grid )
 	focusGridSlot( grid, 1, function () return true end )
 	return menu
+end
+
+-- Asks before a save is replaced. NO is selected by default; Esc also keeps the save.
+LUI.createMenu.ZMCheckpointReplaceConfirm = function ( controller )
+	local popup = CoD.Menu.NewSmallPopup( "ZMCheckpointReplaceConfirm" )
+	popup:setOwner( controller )
+	popup:addSelectButton()
+	popup:addBackButton()
+	local function line( text, font, top, height )
+		local label = LUI.UIText.new()
+		label:setLeftRight( true, true, 0, 0 )
+		label:setTopBottom( true, false, top, top + height )
+		label:setFont( font )
+		label:setAlignment( LUI.Alignment.Left )
+		label:setText( text )
+		popup:addElement( label )
+		return label
+	end
+	line( "REPLACE SAVE?", CoD.fonts.Big, 5, CoD.textSize.Big )
+	popup.zmcpMessage = line( "This slot already holds a save.", CoD.fonts.Default,
+		12 + CoD.textSize.Big, CoD.textSize.Default )
+	line( "It will be replaced by this game.", CoD.fonts.Default,
+		16 + CoD.textSize.Big + CoD.textSize.Default, CoD.textSize.Default )
+	local buttons = CoD.ButtonList.new( { leftAnchor = true, rightAnchor = true,
+		left = 0, right = 0, topAnchor = false, bottomAnchor = true,
+		top = -CoD.ButtonPrompt.Height - CoD.CoD9Button.Height * 3 + 10, bottom = 0 } )
+	popup:addElement( buttons )
+	local confirm = buttons:addButton( "YES, REPLACE" )
+	local keep = buttons:addButton( "NO, GO BACK" )
+	confirm:setActionEventName( "zmcp_replace_yes" )
+	keep:setActionEventName( "zmcp_replace_no" )
+	local function close( owner, event, replace )
+		local resume, slot = owner.zmcpResume, owner.zmcpSlot
+		CoD.Menu.ButtonPromptBack( owner, event )
+		if resume then
+			resume:processEvent( replace and { name = "zmcp_replace_confirmed", slot = slot,
+				controller = event.controller } or { name = "zmcp_replace_closed" } )
+		end
+	end
+	popup:registerEventHandler( "zmcp_replace_yes", function ( owner, event ) close( owner, event, true ) end )
+	popup:registerEventHandler( "zmcp_replace_no", function ( owner, event ) close( owner, event, false ) end )
+	popup:registerEventHandler( "button_prompt_back", function ( owner, event ) close( owner, event, false ) end )
+	keep:processEvent( { name = "gain_focus" } )
+	return popup
 end
 
 -- Deleting works from the front-end, where no GSC is running, so it hides the
@@ -625,7 +681,7 @@ end
 
 -- Per-save setting changes are stored beside the save, never inside it. GSC
 -- applies them whenever it reads the checkpoint (see zmcp_apply_solo_overrides)
--- and drops them when the slot is saved over, consumed or deleted.
+-- and drops them when the slot is saved over or deleted.
 C.SoloOptionKeys = { "difficulty", "magic", "headshots", "assist", "cheats" }
 
 C.ApplySoloOptions = function ( controller, map, slot, values )
